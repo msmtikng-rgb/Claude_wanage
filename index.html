@@ -31,7 +31,7 @@ button:focus-visible{outline:3px solid var(--yellow);outline-offset:3px}
 <canvas id="cv" role="img" aria-label="三段の台に景品が並ぶ輪投げの屋台"></canvas>
 <div id="hud">
   <div><span class="n" id="sc">0</span>点</div>
-  <div>輪<span class="n" id="lf">8</span>本</div>
+  <div>輪<span class="n" id="lf">10</span>本</div>
   <button id="lvb" aria-haspopup="dialog">ふつう</button>
   <button id="snd" aria-pressed="true" aria-label="効果音"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="w" d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/><path class="x" d="M17 9.5l5 5m0-5l-5 5"/></svg></button>
 </div>
@@ -240,12 +240,12 @@ const ITEMS={
 };
 const TIER=[{y:.35,z:2.3,n:5,gap:.46},{y:.9,z:2.85,n:4,gap:.54},{y:1.45,z:3.4,n:3,gap:.68}], DEP=.55, HW=1.2;
 const G=8, HOME={x:0,y:.5,z:.6};
-/* 難易度。rings:本数 rin/rout:輪の内径・外径 help:入りやすさの補正 dots:軌道の点の数 sway:段ごとの横ゆれ幅 */
+/* 難易度。rings:本数 rin/rout:輪の内径・外径 help:入りやすさの補正 dots:軌道の点の数 sway:段ごとの横ゆれ幅 mark:着地点の輪 near/pull:ねらいを寄せる距離と強さ */
 const LV=[
- {n:'やさしい',s:'輪10本。輪が大きく、落ちる場所まで見える',rings:10,rin:.21,rout:.245,help:.085,dots:99,sway:[0,0,0]},
- {n:'ふつう',s:'輪8本。軌道はとちゅうまで見える',rings:8,rin:.18,rout:.215,help:.065,dots:8,sway:[0,0,0]},
- {n:'むずかしい',s:'輪6本。輪が小さく、軌道なし。上の2段が動く',rings:6,rin:.165,rout:.2,help:.045,dots:0,sway:[0,.09,.16]}];
-let lv=1,RIN=.18,ROUT=.215;
+ {n:'やさしい',s:'輪12本。近くの景品に強く吸い寄せられる',rings:12,rin:.215,rout:.25,help:.09,dots:99,mark:1,near:.34,pull:.8,sway:[0,0,0]},
+ {n:'ふつう',s:'輪10本。落ちる場所が見え、少し吸い寄せられる',rings:10,rin:.195,rout:.23,help:.075,dots:99,mark:1,near:.27,pull:.5,sway:[0,0,0]},
+ {n:'むずかしい',s:'輪8本。軌道はとちゅうまで。上の2段が動く',rings:8,rin:.18,rout:.215,help:.065,dots:8,mark:0,near:.22,pull:.3,sway:[0,.07,.12]}];
+let lv=1,RIN=.195,ROUT=.23;
 
 /* ---------- 投影 ---------- */
 let W=0,H=0,D=1,F=1,cx=0,cy=0,bg,ready=false;
@@ -288,7 +288,7 @@ function paintBg(){
 function size(){W=innerWidth;H=innerHeight;if(!W||!H)return;D=Math.min(2,devicePixelRatio||1);cv.width=W*D;cv.height=H*D;F=1.56*Math.min(W,H*.62);cx=W/2;cy=H*.455;$("tip").style.top=pj(0,0,1.98)[1]+4+"px";paintBg();ready=true}
 
 /* ---------- 状態 ---------- */
-let prizes=[],rings=[],left=8,score=0,won=[],pops=[],bits=[],over=false,hand=0,drag=null,tm=0,snd=true;
+let prizes=[],rings=[],left=10,score=0,won=[],pops=[],bits=[],over=false,hand=0,drag=null,tm=0,snd=true;
 let best=0;const TOP=3;let recs=[[],[],[]]; // 難易度ごとの上位 {s:点, d:時刻}
 function loadRecs(){try{const q=JSON.parse(localStorage.getItem('wanage-hs'));if(Array.isArray(q))recs=recs.map((_,i)=>(Array.isArray(q[i])?q[i]:[]).filter(e=>e&&e.s>0).map(e=>({s:+e.s,d:+e.d||0})));
   else recs=recs.map((_,i)=>{const b=+localStorage.getItem('wanage-best'+(i===1?'':'-'+i));return b>0?[{s:b,d:0}]:[]})}catch{}}
@@ -316,7 +316,11 @@ function aim(dx,dy){
   const p=Math.min(1.25,len/L), vy=5.4+.5*p, vz=.75+1.9*p;
   let T=0,y=0,z=0;for(let t=vy/G;t<2.5;t+=.01){T=t;y=HOME.y+vy*t-G*t*t/2;z=HOME.z+vz*t;const q=TIER.findLast(q=>z>q.z-DEP/2);if(y<=(q?q.y+.3:.05))break}
   const h=pj(0,HOME.y,HOME.z), e=pj(0,y,z), sx=cx+(h[1]-e[1])*dx/-dy;
-  return{vx:(sx-cx)/e[2]/T,vy,vz,T}}
+  const v={vx:(sx-cx)/e[2]/T,vy,vz,T}, l=LV[lv];
+  // 着地点に近い景品があれば、その真上へ少し寄せる
+  let k=null,bd=l.near;for(const q of prizes){if(q.got)continue;const d=Math.hypot(v.vx*T-q.x,z-q.z);if(d<bd){bd=d;k=q}}
+  if(k){const t=(vy+Math.sqrt(vy*vy-2*G*(k.y+k.h-HOME.y)))/G;v.vx+=(k.x/t-v.vx)*l.pull;v.vz+=((k.z-HOME.z)/t-v.vz)*l.pull;v.T+=(t-T)*l.pull}
+  return v}
 function throwRing(v){left--;hand=0;hud();$('tip').style.opacity=0;beep(320,.18,'triangle',.08);
   rings.push({...HOME,...v,a:0,wob:.22,ph:0,st:'fly',t:0,al:1,col:left%2})}
 const at=e=>[e.clientX,e.clientY];
@@ -381,14 +385,14 @@ function draw(){
   // 手元の輪
   if(left>0&&!over&&$('title').hidden){const h={...HOME,wob:.04,ph:tm*2,col:(left-1)%2,al:hand};let v=null;
     if(drag){v=aim(drag.dx,drag.dy);const s=pj(HOME.x,HOME.y,HOME.z)[2];h.x+=Math.max(-.35,Math.min(.35,drag.dx/s*.4));h.y+=Math.max(-.12,Math.min(.35,-drag.dy/s*.25));h.wob=.12}
-    if(v){const n=Math.min(LV[lv].dots,v.T/.06+1|0);for(let i=2;i<n;i++){const t=i*.06,s=pj(v.vx*t,HOME.y+v.vy*t-G*t*t/2,HOME.z+v.vz*t);c.globalAlpha=1-i/(n+(lv?1:14));O(c,s[0],s[1],Math.max(3,5.5-i*.25),Math.max(3,5.5-i*.25),'#fff',INK,2)}c.globalAlpha=1;if(!lv){const s=pj(v.vx*v.T,HOME.y+v.vy*v.T-G*v.T*v.T/2,HOME.z+v.vz*v.T),w=.2*s[2];O(c,s[0],s[1],w,w*.42,null,INK,7);O(c,s[0],s[1],w,w*.42,null,'#ffe04a',4)}}
+    if(v){const n=Math.min(LV[lv].dots,v.T/.06+1|0);for(let i=2;i<n;i++){const t=i*.06,s=pj(v.vx*t,HOME.y+v.vy*t-G*t*t/2,HOME.z+v.vz*t);c.globalAlpha=1-i/(n+(LV[lv].mark?14:1));O(c,s[0],s[1],Math.max(3,5.5-i*.25),Math.max(3,5.5-i*.25),'#fff',INK,2)}c.globalAlpha=1;if(LV[lv].mark){const s=pj(v.vx*v.T,HOME.y+v.vy*v.T-G*v.T*v.T/2,HOME.z+v.vz*v.T),w=.2*s[2];O(c,s[0],s[1],w,w*.42,null,INK,7);O(c,s[0],s[1],w,w*.42,null,'#ffe04a',4)}}
     const g=pj(h.x,HOME.y-.12,HOME.z);c.beginPath();c.ellipse(g[0],g[1],.21*g[2],.12*g[2],0,0,TAU);c.fillStyle=`rgba(80,40,10,${.3*hand})`;c.fill();
     drawRing(h,2)}}
 
 /* ---------- 進行 ---------- */
 function update(dt){tm+=dt;hand=Math.min(1,hand+dt*2.5);
   rings.forEach(r=>stepRing(r,dt));rings=rings.filter(r=>r.al>0&&r.t<9);
-  prizes.forEach(k=>{if(k.got)k.got+=dt;else k.x=k.x0+LV[lv].sway[k.tier]*Math.sin(tm*(k.tier===2?1.3:-1));k.sh=Math.max(0,k.sh-dt)});
+  prizes.forEach(k=>{if(k.got)k.got+=dt;else k.x=k.x0+LV[lv].sway[k.tier]*Math.sin(tm*(k.tier===2?1:-.8));k.sh=Math.max(0,k.sh-dt)});
   bits.forEach(b=>{b.t+=dt;b.vy-=5*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt});bits=bits.filter(b=>b.t<1);
   pops.forEach(p=>p.t+=dt);pops=pops.filter(p=>p.t<1.5);
   if(!over&&$('pick').hidden&&$('title').hidden&&(left<1||prizes.every(k=>k.got))&&!rings.length&&!pops.length)finish()}
